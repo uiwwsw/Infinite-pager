@@ -1,8 +1,9 @@
 # Infinite Paper 📜
 
-[![npm version](https://img.shields.io/npm/v/@uiwwsw/infinite-paper.svg)](https://www.npmjs.com/package/@uiwwsw/infinite-paper)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![CI](https://github.com/uiwwsw/Infinite-pager/actions/workflows/ci.yml/badge.svg)](https://github.com/uiwwsw/Infinite-pager/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/%40uiwwsw%2Finfinite-paper?style=flat-square)](https://www.npmjs.com/package/@uiwwsw/infinite-paper)
+[![npm monthly downloads](https://img.shields.io/npm/dm/%40uiwwsw%2Finfinite-paper?style=flat-square)](https://www.npmjs.com/package/@uiwwsw/infinite-paper)
+[![npm package license](https://img.shields.io/npm/l/%40uiwwsw%2Finfinite-paper?style=flat-square)](https://www.npmjs.com/package/@uiwwsw/infinite-paper)
+[![Release checks and publish](https://img.shields.io/github/actions/workflow/status/uiwwsw/Infinite-pager/ci.yml?event=push&label=release&style=flat-square)](https://github.com/uiwwsw/Infinite-pager/actions/workflows/ci.yml)
 
 [**🚀 Live Demo**](https://infinite-pager.vercel.app/)
 
