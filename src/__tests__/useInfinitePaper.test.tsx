@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import useInfinitePaper from "../index";
 
@@ -51,7 +52,7 @@ describe("useInfinitePaper", () => {
     expect(result.current.pageWindow.endPage).toBe(2);
   });
 
-  it.skip("advances when the infinite scroll sentinel becomes visible", async () => {
+  it("advances when the infinite scroll sentinel becomes visible", async () => {
     const fetchPage = vi.fn(async (page: number) => buildItems(page, 4));
 
     const { result } = renderHook(() =>
@@ -66,21 +67,77 @@ describe("useInfinitePaper", () => {
     await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(result.current.isFetching).toBe(false));
 
-    console.log("Before onVisible. Current:", result.current.currentPage, "Fetching:", result.current.isFetching);
-
     await act(async () => {
       await result.current.infiniteScrollOptions.onVisible();
     });
-
-    console.log("After onVisible. Current:", result.current.currentPage, "Fetching:", result.current.isFetching);
-
-    // Allow state updates to settle
-    await new Promise((resolve) => setTimeout(resolve, 100));
 
     await waitFor(() => expect(result.current.currentPage).toBe(2), { timeout: 3000 });
     expect(result.current.paginationItems.some((item) => item.page === 2)).toBe(
       true
     );
     expect(result.current.maxAccessiblePage).toBeGreaterThanOrEqual(2);
+  });
+
+  it("loads concurrent delayed pages independently under StrictMode", async () => {
+    const resolve = new Map<number, (items: string[]) => void>();
+    const fetchPage = vi.fn((page: number) =>
+      new Promise<string[]>((done) => resolve.set(page, done))
+    );
+    const { result } = renderHook(
+      () => useInfinitePaper({ pageSize: 2, totalPages: 2, fetchPage }),
+      { wrapper: StrictMode }
+    );
+
+    await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(2));
+    await act(async () => resolve.get(2)!(buildItems(2, 2)));
+    expect(result.current.pages.get(2)?.status).toBe("loaded");
+    expect(result.current.isFetching).toBe(true);
+    await act(async () => resolve.get(1)!(buildItems(1, 2)));
+    expect(result.current.items.map(({ item }) => item)).toEqual([
+      ...buildItems(1, 2), ...buildItems(2, 2),
+    ]);
+    expect(result.current.isFetching).toBe(false);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores an evicted request when revisiting its page", async () => {
+    const pageOneRequests: ((items: string[]) => void)[] = [];
+    const fetchPage = vi.fn(async (page: number) =>
+      page === 1
+        ? new Promise<string[]>((done) => pageOneRequests.push(done))
+        : buildItems(page, 2)
+    );
+    const { result } = renderHook(() =>
+      useInfinitePaper({ pageSize: 2, totalPages: 100, windowSize: 3, fetchPage })
+    );
+
+    await waitFor(() => expect(pageOneRequests).toHaveLength(1));
+    await act(async () => { await result.current.scrollToPage(80); });
+    await waitFor(() => expect(result.current.pages.get(80)?.status).toBe("loaded"));
+    expect([...result.current.pages.keys()]).toEqual([79, 80, 81]);
+    expect(fetchPage.mock.calls.map(([page]) => page)).toEqual([1, 2, 3, 79, 80, 81]);
+
+    await act(async () => { await result.current.scrollToPage(1); });
+    await waitFor(() => expect(pageOneRequests).toHaveLength(2));
+    await act(async () => pageOneRequests[0](["obsolete"]));
+    expect(result.current.pages.get(1)?.status).toBe("loading");
+    await act(async () => pageOneRequests[1](buildItems(1, 2)));
+    expect(result.current.pages.get(1)?.items).toEqual(buildItems(1, 2));
+  });
+
+  it("leaves an error available for explicit retry", async () => {
+    const fetchPage = vi.fn(() => Promise.resolve(buildItems(1, 2)));
+    const error = new Error("offline");
+    fetchPage.mockRejectedValueOnce(error);
+    const { result } = renderHook(() =>
+      useInfinitePaper({ pageSize: 2, totalPages: 1, fetchPage })
+    );
+
+    await waitFor(() => expect(result.current.pages.get(1)?.error).toBe(error));
+    expect(result.current.isFetching).toBe(false);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    await act(async () => result.current.reloadPage(1));
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(result.current.pages.get(1)?.status).toBe("loaded");
   });
 });

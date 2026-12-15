@@ -224,9 +224,17 @@ export function useInfinitePaper<T>(
   );
   const [currentPage, setCurrentPage] = useState<number>(initialPage);
   const [pages, setPages] = useState<Map<number, PageRecord<T>>>(new Map());
-  const [isFetching, setIsFetching] = useState<boolean>(false);
   const [maxAccessiblePage, setMaxAccessiblePage] = useState<number>(initialPage);
   const pendingJumpPage = useRef<number | null>(null);
+  const requests = useRef(new Map<number, PageRecord<T>>());
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // Internal refs for "batteries-included" mode
   const internalContainerRef = useRef<HTMLElement>(null);
@@ -267,72 +275,49 @@ export function useInfinitePaper<T>(
     });
   }, [pageWindow.endPage, pageWindow.startPage]);
 
-  // Fetch missing pages whenever the window changes.
   useEffect(() => {
-    const missing: number[] = [];
-    pages.forEach((record, page) => {
-      if (page < pageWindow.startPage || page > pageWindow.endPage) return;
-      if (record.status === "idle" || record.status === "error") {
-        missing.push(page);
+    const inWindow = (page: number) =>
+      page >= pageWindow.startPage && page <= pageWindow.endPage;
+
+    for (const page of requests.current.keys()) {
+      if (!inWindow(page)) requests.current.delete(page);
+    }
+
+    const pending: PageRecord<T>[] = [];
+    for (const [page, record] of pages) {
+      if (record.status !== "idle" || !inWindow(page) || requests.current.has(page)) continue;
+      const request: PageRecord<T> = { page, status: "loading" };
+      requests.current.set(page, request);
+      pending.push(request);
+    }
+    if (!pending.length) return;
+
+    setPages((previous) => {
+      const next = new Map(previous);
+      for (const request of pending) {
+        if (next.get(request.page)?.status === "idle") next.set(request.page, request);
       }
-    });
-    if (missing.length === 0) return;
-
-    // Batch "loading" state update
-    setPages((prev) => {
-      const next = new Map(prev);
-      let changed = false;
-      missing.forEach((page) => {
-        const existing = next.get(page);
-        if (!existing || existing.status !== "loading") {
-          next.set(page, { page, status: "loading" });
-          changed = true;
-        }
-      });
-      return changed ? next : prev;
+      return next;
     });
 
-    let cancelled = false;
-    setIsFetching(true);
-
-    (async () => {
-      await Promise.all(
-        missing.map(async (page) => {
-          try {
-            const items = await fetchPage(page);
-            if (cancelled) return;
-            setPages((prev) => {
-              const next = new Map(prev);
-              next.set(page, { page, status: "loaded", items });
-              return next;
-            });
-          } catch (error) {
-            if (cancelled) return;
-            setPages((prev) => {
-              const next = new Map(prev);
-              next.set(page, { page, status: "error", error });
-              return next;
-            });
-          }
-        })
+    for (const request of pending) {
+      const { page } = request;
+      const settle = (record: PageRecord<T>) => {
+        if (!mounted.current || requests.current.get(page) !== request) return;
+        requests.current.delete(page);
+        setPages((previous) => {
+          if (previous.get(page) !== request) return previous;
+          return new Map(previous).set(page, record);
+        });
+      };
+      void Promise.resolve().then(() => fetchPage(page)).then(
+        (items) => settle({ page, status: "loaded", items }),
+        (error: unknown) => settle({ page, status: "error", error })
       );
-      if (!cancelled) {
-        setIsFetching(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+    }
   }, [fetchPage, pageWindow.endPage, pageWindow.startPage, pages]);
 
-  // Keep isFetching in sync when all pages are already loaded/loading state flips.
-  useEffect(() => {
-    const loading = Array.from(pages.values()).some(
-      (page) => page.status === "loading"
-    );
-    setIsFetching(loading);
-  }, [pages]);
+  const isFetching = Array.from(pages.values()).some(({ status }) => status === "loading");
 
   const scrollToPage = useCallback(
     async (targetPage: number) => {
@@ -356,6 +341,7 @@ export function useInfinitePaper<T>(
   );
 
   const reloadPage = useCallback((page: number) => {
+    requests.current.delete(page);
     setPages((prev) => {
       if (!prev.has(page)) return prev;
       const next = new Map(prev);
