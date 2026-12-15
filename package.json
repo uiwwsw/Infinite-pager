@@ -1,6 +1,6 @@
 {
   "name": "@uiwwsw/infinite-paper",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Composable infinite scroll + pagination data window manager with virtualized lists.",
   "license": "MIT",
   "author": "",
